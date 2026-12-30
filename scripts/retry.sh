@@ -4,7 +4,9 @@
 # The failure path records the review key with status=failed so the poller does
 # not loop on a PR that cannot be reviewed. That is the right default and the
 # reason a retry has to be deliberate: this deletes the marker comment, which
-# makes the PR a candidate again on the next poll.
+# makes the PR a candidate again on the next poll. The poller then starts it
+# as attempt -r2, -r3, ...: Step Functions holds the failed execution's name for
+# 90 days, so the original name cannot be reused.
 #
 # Usage: scripts/retry.sh wendyck/csa-wrangler 29
 
@@ -31,4 +33,5 @@ read -r -p "Delete it so the next poll re-reviews this PR? [y/N] " reply
 [ "$reply" = "y" ] || { echo "Aborted."; exit 1; }
 
 gh api -X DELETE "repos/$REPO/issues/comments/$ID"
-echo "Deleted. The next poll (up to 10 minutes) will pick this PR up again."
+echo "Deleted. The next scheduled poll (up to six hours) will re-review it. To start now:"
+echo "  aws lambda invoke --function-name kinglet-poller --profile kinglet --region us-west-2 /dev/stdout"

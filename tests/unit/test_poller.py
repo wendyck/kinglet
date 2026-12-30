@@ -301,3 +301,85 @@ def test_non_dependabot_prs_are_not_counted(monkeypatch):
     monkeypatch.setattr(pa.gh, "list_open_pulls", lambda repo, token: prs)
     scan = pa.candidates_for_repo("o/r", token="t", bot_login="kinglet-bot[bot]")
     assert scan.dependabot_prs == 0 and scan.candidates == []
+
+
+# ── retries after a failure (scripts/retry.sh) ───────────────────────────────
+
+from poller.app import MAX_ATTEMPTS, start_review  # noqa: E402
+
+SM = "arn:aws:states:us-west-2:111111111111:stateMachine:kinglet-review"
+
+
+class ExecutionAlreadyExists(Exception):
+    pass
+
+
+class NamingSFN:
+    """Step Functions' naming rule: a name is taken for 90 days, open or closed."""
+
+    class exceptions:
+        ExecutionAlreadyExists = ExecutionAlreadyExists
+
+    def __init__(self, existing: dict[str, str]):
+        self.existing = dict(existing)   # name -> status
+        self.started = []
+
+    def start_execution(self, stateMachineArn, name, input):
+        assert stateMachineArn == SM
+        if name in self.existing:
+            raise ExecutionAlreadyExists(name)
+        self.existing[name] = "RUNNING"
+        self.started.append(name)
+        return {"executionArn": f"arn:...:{name}"}
+
+    def describe_execution(self, executionArn):
+        prefix = SM.replace(":stateMachine:", ":execution:") + ":"
+        assert executionArn.startswith(prefix), executionArn
+        return {"status": self.existing[executionArn[len(prefix):]]}
+
+
+KEY = "bfd50a174970" + "0" * 52
+BASE = "wendyck-calendar-digest-14-bfd50a174970"
+
+
+def test_first_review_uses_the_plain_name():
+    sfn = NamingSFN({})
+    assert start_review(sfn, SM, "wendyck/calendar-digest", 14, KEY, {}) == BASE
+
+
+def test_in_flight_collision_is_a_skip():
+    sfn = NamingSFN({BASE: "RUNNING"})
+    assert start_review(sfn, SM, "wendyck/calendar-digest", 14, KEY, {}) is None
+    assert sfn.started == []
+
+
+@pytest.mark.parametrize("status", ["FAILED", "SUCCEEDED", "TIMED_OUT", "ABORTED"])
+def test_a_closed_execution_does_not_block_a_retry(status):
+    """The 2026-12-30 bug: retry.sh deleted the failed marker, but the poller
+    read the closed execution's name as "in flight" and never retried."""
+    sfn = NamingSFN({BASE: status})
+    assert start_review(sfn, SM, "wendyck/calendar-digest", 14, KEY, {}) == BASE + "-r2"
+
+
+def test_second_retry_takes_the_next_free_attempt():
+    sfn = NamingSFN({BASE: "FAILED", BASE + "-r2": "FAILED"})
+    assert start_review(sfn, SM, "wendyck/calendar-digest", 14, KEY, {}) == BASE + "-r3"
+
+
+def test_a_running_retry_is_still_deduplicated():
+    sfn = NamingSFN({BASE: "FAILED", BASE + "-r2": "RUNNING"})
+    assert start_review(sfn, SM, "wendyck/calendar-digest", 14, KEY, {}) is None
+
+
+def test_attempts_are_bounded():
+    names = {BASE: "FAILED"} | {f"{BASE}-r{n}": "FAILED" for n in range(2, MAX_ATTEMPTS + 1)}
+    sfn = NamingSFN(names)
+    assert start_review(sfn, SM, "wendyck/calendar-digest", 14, KEY, {}) is None
+    assert sfn.started == []
+
+
+def test_attempt_names_stay_distinct_and_within_limits_for_long_repos():
+    repo = "some-org/" + "x" * 200
+    names = {execution_name(repo, 12345, "b" * 64, n) for n in range(1, MAX_ATTEMPTS + 1)}
+    assert len(names) == MAX_ATTEMPTS
+    assert all(len(n) <= 80 for n in names)

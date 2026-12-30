@@ -129,8 +129,14 @@ scripts/retry.sh wendyck/csa-wrangler 29
 ```
 
 It deletes the marker comment after confirming, which makes the PR a candidate
-again on the next poll — up to six hours away, so do not wait on it. Deliberate by design — the `status=failed` marker exists
-precisely to stop automatic retries.
+again on the next poll — up to six hours away, so do not wait on it: run the
+poller by hand with `aws lambda invoke --function-name kinglet-poller /dev/stdout`.
+The retry runs as `<name>-r2` (then `-r3`, ...), because Step Functions holds a
+closed execution's name for 90 days. Before 2026-12-30 the poller read that
+collision as "in flight" and silently never retried.
+
+The manual step is deliberate: the `status=failed` marker exists precisely to
+stop automatic retries.
 
 ### A budget alarm fired
 

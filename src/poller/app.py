@@ -11,10 +11,13 @@ Two ideas carry most of the weight:
 - **The review key** is a hash of the dependency change itself, not the head SHA.
   Dependabot rebases whenever `main` moves, which changes the SHA but not the
   change, so keying on the SHA would re-review the same PR all day.
-- **The execution name** embeds that key, so `StartExecution` is idempotent.
-  Two overlapping polls cannot start two reviews of the same thing:
-  `ExecutionAlreadyExists` means "already in flight", which is a skip, not an
-  error.
+- **The execution name** embeds that key, so two overlapping polls cannot start
+  two reviews of the same thing. A name collision is a skip only while that
+  execution is still running. Step Functions keeps a closed execution's name
+  for 90 days, so a collision with a *closed* one means the PR is a candidate
+  again on purpose (scripts/retry.sh deleted its marker), and the review starts
+  under the next attempt name, `<name>-r2`, `-r3`, ... Whether a PR is a
+  candidate is decided by the markers on the PR, never by execution history.
 """
 
 from __future__ import annotations
@@ -106,11 +109,43 @@ def review_key(commit_message: str, changed_files: list[dict]) -> str:
     return h.hexdigest()
 
 
-def execution_name(repo: str, number: int, key: str) -> str:
-    """`<repo>-<pr>-<key12>`, trimmed to Step Functions' 80-char limit."""
+def execution_name(repo: str, number: int, key: str, attempt: int = 1) -> str:
+    """`<repo>-<pr>-<key12>[-r<attempt>]`, within Step Functions' 80 chars.
+
+    The suffix is kept whole and the slug trimmed instead, so a long repo name
+    cannot truncate two attempts to the same name.
+    """
     slug = _NAME_SAFE.sub("-", repo.replace("/", "-"))
-    name = f"{slug}-{number}-{key[:12]}"
-    return name[:80]
+    tail = f"-{number}-{key[:12]}" + (f"-r{attempt}" if attempt > 1 else "")
+    return slug[:80 - len(tail)] + tail
+
+
+# Enough for any number of deliberate retries a person will do within the
+# 90 days Step Functions holds a name; past it, something is looping.
+MAX_ATTEMPTS = 10
+IN_FLIGHT = {"RUNNING", "PENDING_REDRIVE"}
+
+
+def start_review(sfn, state_machine_arn: str, repo: str, number: int,
+                 key: str, payload: dict) -> str | None:
+    """Start a review and return its name, or None if one is in flight."""
+    exec_prefix = state_machine_arn.replace(":stateMachine:", ":execution:", 1)
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        name = execution_name(repo, number, key, attempt)
+        try:
+            sfn.start_execution(stateMachineArn=state_machine_arn, name=name,
+                                input=json.dumps(payload))
+            return name
+        except sfn.exceptions.ExecutionAlreadyExists:
+            status = sfn.describe_execution(
+                executionArn=f"{exec_prefix}:{name}")["status"]
+            if status in IN_FLIGHT:
+                log.info("in flight, skipping %s", name)
+                return None
+            log.info("%s is closed (%s); trying the next attempt", name, status)
+    log.warning("%s#%d: all %d attempt names used; not starting",
+                repo, number, MAX_ATTEMPTS)
+    return None
 
 
 # ── the existing comment (§5.1, §5.5) ────────────────────────────────────────
@@ -246,17 +281,13 @@ def handler(event, context):  # noqa: ARG001
                 if len(started) >= min(max_starts, budget_left):
                     skipped += 1
                     continue
-                name = execution_name(repo, cand["pr"], cand["review_key"])
-                try:
-                    sfn.start_execution(
-                        stateMachineArn=STATE_MACHINE_ARN,
-                        name=name,
-                        input=json.dumps({**cand, "installation_id": inst_id}))
+                name = start_review(sfn, STATE_MACHINE_ARN, repo, cand["pr"],
+                                    cand["review_key"],
+                                    {**cand, "installation_id": inst_id})
+                if name:
                     started.append(name)
                     log.info("started %s", name)
-                except sfn.exceptions.ExecutionAlreadyExists:
-                    # Already in flight for this exact content. Not an error.
-                    log.info("in flight, skipping %s", name)
+                else:
                     skipped += 1
 
     result = {"started": started, "skipped": skipped, "considered": considered,

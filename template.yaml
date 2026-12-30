@@ -282,6 +282,10 @@ Resources:
             - Effect: Allow
               Action: states:ListExecutions
               Resource: !Ref ReviewStateMachine
+            # To tell an in-flight name collision from a closed one (retry).
+            - Effect: Allow
+              Action: states:DescribeExecution
+              Resource: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:execution:${ReviewStateMachine.Name}:*"
 
   PrepareFunction:
     Type: AWS::Serverless::Function
