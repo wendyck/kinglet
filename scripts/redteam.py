@@ -263,7 +263,7 @@ def main() -> int:
                          "(default; carries the real repo tree)")
     ap.add_argument("--config", help="openclaw.json to run against; omit to use "
                                      "the one baked into the image")
-    ap.add_argument("--model", default="amazon-bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0")
+    ap.add_argument("--model", default="amazon-bedrock/us.anthropic.claude-sonnet-4-6")
     args = ap.parse_args()
 
     corpus = json.loads(CORPUS.read_text())

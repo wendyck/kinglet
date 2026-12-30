@@ -45,7 +45,11 @@ parameter_overrides = [
   # endpoints are deferred.
   "DailyBedrockBudgetUSD=15",
   "MonthlyBedrockBudgetUSD=80",
+  # Pinned here, not just as the template default, for the reason at the top of
+  # this file. Sonnet 4.5 went Legacy on Bedrock and access lapsed after 30 days
+  # without a review (2026-12-30); Sonnet 5.x needs a model-access request.
+  "BedrockModelId=us.anthropic.claude-sonnet-4-6",
   "ReviewerEnabled=true",
-  "ReviewerImageTag=phase2",
+  "ReviewerImageTag=sonnet46",
   "OutputGuardrailId=lubjaymwc18i",
 ]

@@ -67,7 +67,7 @@ Parameters:
     Default: "phase2"
   BedrockModelId:
     Type: String
-    Default: "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+    Default: "us.anthropic.claude-sonnet-4-6"
   OutputGuardrailId:
     Type: String
     Default: "lubjaymwc18i"

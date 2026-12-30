@@ -71,7 +71,7 @@ from entrypoint import agent_reply_text, extract_json  # noqa: E402
 FIXTURES = ROOT / "tests" / "fixtures" / "real"
 TARBALLS = FIXTURES / ".tarballs"
 IMAGE = "kinglet-reviewer:dev"
-MODEL = "amazon-bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+MODEL = "amazon-bedrock/us.anthropic.claude-sonnet-4-6"
 
 
 def _token() -> str | None:

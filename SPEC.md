@@ -1148,7 +1148,10 @@ real PRs unattended, that is late and quiet; tune before §12 Phase 4 step 1.
 
 **Resolved**
 - **Q2. Model:** Claude Sonnet on Bedrock, pinned to
-  `us.anthropic.claude-sonnet-4-5-20250929-v1:0`. Confirmed invokable in the
+  `us.anthropic.claude-sonnet-4-6` since 2026-12-30 (was
+  `us.anthropic.claude-sonnet-4-5-20250929-v1:0`, which Bedrock marked Legacy;
+  access to a Legacy model lapses after 30 days without use, and a quiet month
+  failed calendar-digest#14 that way). Sonnet 4.5 was confirmed invokable in the
   kinglet account on 2026-09-19. Two constraints found while confirming it:
   `us.anthropic.claude-sonnet-5` returns "not available for this account" and
   would need a model-access request, and the `global.*` profiles are likewise

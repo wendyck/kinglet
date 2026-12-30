@@ -213,8 +213,10 @@ The reviewer image is separate from the stack:
 
 ```bash
 make image
-docker tag kinglet-reviewer:dev ${ACCOUNT_ID}.dkr.ecr.us-west-2.amazonaws.com/kinglet-reviewer:phase2
-# then docker push, and bump ReviewerImageTag if the tag changed
+docker tag kinglet-reviewer:dev ${ACCOUNT_ID}.dkr.ecr.us-west-2.amazonaws.com/kinglet-reviewer:<tag>
+# then docker push, and set ReviewerImageTag in samconfig.toml to <tag>.
+# Use a new tag per change: overwriting the live tag swaps the image under the
+# running stack before the changeset is reviewed, and loses the rollback.
 ```
 
 ---
